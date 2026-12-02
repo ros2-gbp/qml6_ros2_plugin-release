@@ -13,6 +13,10 @@ endif()
 find_package(ament_cmake REQUIRED)
 find_package(ament_index_cpp REQUIRED)
 find_package(image_transport REQUIRED)
+find_package(rcl REQUIRED)
+find_package(rcl_action REQUIRED)
+find_package(rclcpp REQUIRED)
+find_package(rmw REQUIRED)
 find_package(ros_babel_fish REQUIRED)
 find_package(tf2_ros REQUIRED)
 
@@ -35,6 +39,8 @@ set(SOURCES
   include/qml6_ros2_plugin/internal/window_rate_tracker.hpp
   include/qml6_ros2_plugin/array.hpp
   include/qml6_ros2_plugin/action_client.hpp
+  include/qml6_ros2_plugin/action_server.hpp
+  include/qml6_ros2_plugin/action_server_goal_handle.hpp
   include/qml6_ros2_plugin/ament_index.hpp
   include/qml6_ros2_plugin/babel_fish_dispenser.hpp
   include/qml6_ros2_plugin/goal_handle.hpp
@@ -50,6 +56,7 @@ set(SOURCES
   include/qml6_ros2_plugin/ros2.hpp
   include/qml6_ros2_plugin/ros2_init_options.hpp
   include/qml6_ros2_plugin/service_client.hpp
+  include/qml6_ros2_plugin/service_server.hpp
   include/qml6_ros2_plugin/subscription.hpp
   include/qml6_ros2_plugin/tf_buffer.hpp
   include/qml6_ros2_plugin/tf_frame_info.hpp
@@ -59,6 +66,8 @@ set(SOURCES
   include/qml6_ros2_plugin/time.hpp
   src/array.cpp
   src/action_client.cpp
+  src/action_server.cpp
+  src/action_server_goal_handle.cpp
   src/ament_index.cpp
   src/babel_fish_dispenser.cpp
   src/goal_handle.cpp
@@ -73,8 +82,10 @@ set(SOURCES
   src/qobject_ros2.cpp
   src/qos.cpp
   src/ros2.cpp
+  src/ros2_graph.cpp
   src/ros2_init_options.cpp
   src/service_client.cpp
+  src/service_server.cpp
   src/subscription.cpp
   src/tf_buffer.cpp
   src/tf_transform.cpp
@@ -87,15 +98,8 @@ target_include_directories(${PROJECT_NAME} PUBLIC
   $<INSTALL_INTERFACE:include>
 )
 target_compile_definitions(${PROJECT_NAME} PRIVATE RCLCPP_MAJOR_VERSION=${rclcpp_VERSION_MAJOR})
-target_link_libraries(${PROJECT_NAME} PUBLIC
-  Qt6::Core Qt6::Multimedia Qt6::Qml Qt6::Quick
-  ${YAML_CPP_LIBRARIES}
-  ament_index_cpp::ament_index_cpp
-  rclcpp::rclcpp
-  image_transport::image_transport
-  ros_babel_fish::ros_babel_fish
-  tf2_ros::tf2_ros
-)
+target_link_libraries(${PROJECT_NAME} Qt6::Core Qt6::Multimedia Qt6::Qml Qt6::Quick ${YAML_CPP_LIBRARIES})
+ament_target_dependencies(${PROJECT_NAME} ament_index_cpp rcl rcl_action rclcpp rmw image_transport ros_babel_fish tf2_ros)
 
 #############
 ## Testing ##
@@ -108,30 +112,51 @@ if(BUILD_TESTING)
   find_package(ament_cmake_gtest REQUIRED)
   find_package(ros_babel_fish_test_msgs REQUIRED)
   find_package(example_interfaces REQUIRED)
+  find_package(rclcpp_action REQUIRED)
+  find_package(std_msgs REQUIRED)
   find_package(std_srvs REQUIRED)
   find_package(Qt6Test REQUIRED)
 
-  set(TEST_DEPENDENCIES ${example_interfaces_TARGETS} ${ros_babel_fish_test_msgs_TARGETS} ${std_srvs_TARGETS})
+  set(TEST_DEPENDENCIES example_interfaces rclcpp_action ros_babel_fish_test_msgs std_srvs)
 
   ament_add_gtest(test_communication test/communication.cpp)
-  target_link_libraries(test_communication ${PROJECT_NAME} ${TEST_DEPENDENCIES} Qt6::Test)
+  ament_target_dependencies(test_communication ${TEST_DEPENDENCIES})
+  target_link_libraries(test_communication ${PROJECT_NAME} Qt6::Test)
+
+  ament_add_gtest(test_server_communication test/server_communication.cpp)
+  ament_target_dependencies(test_server_communication ${TEST_DEPENDENCIES})
+  target_link_libraries(test_server_communication ${PROJECT_NAME} Qt6::Test)
+
+  ament_add_gtest(test_node_graph test/node_graph.cpp)
+  ament_target_dependencies(test_node_graph ${TEST_DEPENDENCIES})
+  target_link_libraries(test_node_graph ${PROJECT_NAME} Qt6::Test)
 
   ament_add_gtest(test_tf_buffer test/tf_buffer.cpp)
-  target_link_libraries(test_tf_buffer ${PROJECT_NAME} ${TEST_DEPENDENCIES} Qt6::Test)
+  ament_target_dependencies(test_tf_buffer ${TEST_DEPENDENCIES})
+  target_link_libraries(test_tf_buffer ${PROJECT_NAME} Qt6::Test)
 
   ament_add_gtest(test_message_conversions test/message_conversions.cpp)
-  target_link_libraries(test_message_conversions ${PROJECT_NAME} ${TEST_DEPENDENCIES})
+  ament_target_dependencies(test_message_conversions  ${TEST_DEPENDENCIES})
+  target_link_libraries(test_message_conversions ${PROJECT_NAME})
 
   ament_add_gtest(test_ros_life_cycle test/ros_life_cycle.cpp)
-  target_link_libraries(test_ros_life_cycle ${PROJECT_NAME} ${TEST_DEPENDENCIES})
+  ament_target_dependencies(test_ros_life_cycle  ${TEST_DEPENDENCIES})
+  target_link_libraries(test_ros_life_cycle ${PROJECT_NAME})
 
   ament_add_gtest(test_logging test/logging.cpp)
   target_link_libraries(test_logging ${PROJECT_NAME})
-  #
-  ament_add_gtest(test_io test/io.cpp)
-  target_link_libraries(test_io ${PROJECT_NAME} ${TEST_DEPENDENCIES})
 
-  install(DIRECTORY test/test_io DESTINATION share/qml6_ros2_plugin/test/)
+  ament_add_gtest(test_qos test/qos.cpp)
+  target_link_libraries(test_qos ${PROJECT_NAME})
+
+  ament_add_gtest(test_ament_index test/ament_index.cpp)
+  target_link_libraries(test_ament_index ${PROJECT_NAME})
+
+  ament_add_gtest(test_io test/io.cpp)
+  ament_target_dependencies(test_io  ${TEST_DEPENDENCIES})
+  target_link_libraries(test_io ${PROJECT_NAME})
+
+  install(DIRECTORY test/test_io test/test_ament_index DESTINATION share/qml6_ros2_plugin/test/)
 endif()
 
 # to run: catkin build --this --no-deps -DENABLE_COVERAGE_TESTING=ON -DCMAKE_BUILD_TYPE=Debug -v --catkin-make-args ${PROJECT_NAME}_coverage
@@ -215,7 +240,7 @@ else()
   # The export is only necessary if part of a ROS2 workspace
   ament_export_targets(export_${PROJECT_NAME} HAS_LIBRARY_TARGET)
   ament_export_include_directories(include)
-  ament_export_dependencies(ament_index_cpp rclcpp image_transport ros_babel_fish tf2_ros Qt6Core Qt6Qml Qt6Quick Qt6Multimedia)
+  ament_export_dependencies(ament_index_cpp rcl rcl_action rclcpp rmw image_transport ros_babel_fish tf2_ros Qt6Core Qt6Qml Qt6Quick Qt6Multimedia)
 endif()
 
 

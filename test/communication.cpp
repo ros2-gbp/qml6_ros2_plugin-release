@@ -25,8 +25,8 @@
 #include <QSignalSpy>
 #include <rclcpp/rclcpp.hpp>
 #include <rclcpp_action/rclcpp_action.hpp>
-#include <tf2_ros/static_transform_broadcaster.hpp>
-#include <tf2_ros/transform_broadcaster.hpp>
+#include <tf2_ros/static_transform_broadcaster.h>
+#include <tf2_ros/transform_broadcaster.h>
 
 using namespace qml6_ros2_plugin;
 using namespace std::chrono_literals;
@@ -37,13 +37,13 @@ struct MessageStorage {
 
   void callback( T msg ) { messages.push_back( msg ); }
 };
-rclcpp::executors::SingleThreadedExecutor::UniquePtr executor;
+
 rclcpp::Node::SharedPtr node;
 
 void processEvents()
 {
   QCoreApplication::processEvents();
-  executor->spin_some( 1ms );
+  rclcpp::spin_some( node );
 }
 
 bool waitFor( const std::function<bool()> &pred, std::chrono::milliseconds timeout = 1s )
@@ -53,6 +53,7 @@ bool waitFor( const std::function<bool()> &pred, std::chrono::milliseconds timeo
     processEvents();
     if ( pred() )
       return true;
+    std::this_thread::sleep_for( 1ms );
   }
   return false;
 }
@@ -126,6 +127,37 @@ TEST( Communication, publisher )
   ASSERT_EQ( pub_singleton_glob_storage.messages.size(), 1UL );
   EXPECT_DOUBLE_EQ( pub_singleton_glob_storage.messages[0].position.y, 1.3 );
   delete pub_singleton_glob;
+}
+
+TEST( Communication, publisherTypeChangeOnSameTopic )
+{
+  Ros2QmlSingletonWrapper wrapper;
+  std::unique_ptr<qml6_ros2_plugin::Publisher> int_pub( dynamic_cast<qml6_ros2_plugin::Publisher *>(
+      wrapper.createPublisher( "/type_change", "std_msgs/msg/Int32", 10 ) ) );
+  ASSERT_NE( int_pub, nullptr );
+  ASSERT_TRUE( waitFor( [&]() { return int_pub->isAdvertised(); } ) );
+
+  std::unique_ptr<qml6_ros2_plugin::Publisher> pose_pub;
+  ASSERT_NO_THROW( pose_pub.reset( dynamic_cast<qml6_ros2_plugin::Publisher *>(
+      wrapper.createPublisher( "/type_change", "geometry_msgs/msg/Pose", 10 ) ) ) );
+  ASSERT_NE( pose_pub, nullptr );
+  // Depending on the RMW, the topic is blocked by the publisher with the other type.
+  ASSERT_NO_THROW( waitFor( 200ms ) );
+  QSignalSpy advertised_changed_spy( int_pub.get(), &qml6_ros2_plugin::Publisher::advertisedChanged );
+  int_pub->shutdown();
+  EXPECT_FALSE( int_pub->isAdvertised() );
+  EXPECT_EQ( advertised_changed_spy.count(), 1 );
+  EXPECT_FALSE( int_pub->publish( { { "data", 42 } } ) );
+  ASSERT_TRUE( waitFor( [&]() { return pose_pub->isAdvertised(); } ) );
+
+  MessageStorage<geometry_msgs::msg::Pose> storage;
+  auto subscription = node->create_subscription<geometry_msgs::msg::Pose>(
+      "/type_change", 10,
+      [&storage]( geometry_msgs::msg::Pose::UniquePtr msg ) { storage.callback( *msg ); } );
+  ASSERT_TRUE( waitFor( [&]() { return pose_pub->getSubscriptionCount() == 1U; } ) );
+  pose_pub->publish( { { "position", QVariantMap{ { "x", 4.2 } } } } );
+  ASSERT_TRUE( waitFor( [&]() { return !storage.messages.empty(); } ) );
+  EXPECT_DOUBLE_EQ( storage.messages[0].position.x, 4.2 );
 }
 
 TEST( Communication, subscriber )
@@ -725,12 +757,21 @@ return {
   handle1 = dynamic_cast<GoalHandle *>(
       client.sendGoalAsync( { { "target", 1700 } }, options ).toQObject() );
   ASSERT_NE( handle1, nullptr );
-  ASSERT_TRUE( waitFor( [&handle1]() { return handle1->status() == action_goal_status::Accepted; } ) );
+  // ACCEPT_AND_EXECUTE server may switch to Executing before we observe Accepted
+  ASSERT_TRUE( waitFor( [&handle1]() {
+    return handle1->status() == action_goal_status::Accepted ||
+           handle1->status() == action_goal_status::Executing;
+  } ) )
+      << handle1->status();
   waitFor( 10ms );
   handle2 = dynamic_cast<GoalHandle *>(
       client.sendGoalAsync( { { "target", 1800 } }, options ).toQObject() );
   ASSERT_NE( handle2, nullptr );
-  ASSERT_TRUE( waitFor( [&handle2]() { return handle2->status() == action_goal_status::Accepted; } ) );
+  ASSERT_TRUE( waitFor( [&handle2]() {
+    return handle2->status() == action_goal_status::Accepted ||
+           handle2->status() == action_goal_status::Executing;
+  } ) )
+      << handle2->status();
   waitFor( 10ms );
   QDateTime now = rosToQmlTime( node->now() );
   waitFor( 50ms );
@@ -949,9 +990,7 @@ int main( int argc, char **argv )
   rclcpp::init( argc, argv );
   node = rclcpp::Node::make_shared( "communication",
                                     rclcpp::NodeOptions().use_intra_process_comms( false ) );
-  executor = rclcpp::executors::SingleThreadedExecutor::make_unique();
-  executor->add_node( node );
-  tf2_ros::StaticTransformBroadcaster static_tf_broadcaster( *node );
+  tf2_ros::StaticTransformBroadcaster static_tf_broadcaster( node );
   geometry_msgs::msg::TransformStamped static_transform;
   static_transform.header.frame_id = "billionaires";
   static_transform.child_frame_id = "politics";
@@ -959,9 +998,9 @@ int main( int argc, char **argv )
   Ros2QmlSingletonWrapper wrapper;
   wrapper.init( "communication_qml" );
   int result = RUN_ALL_TESTS();
-  executor.reset();
   node.reset();
   wrapper.shutdown();
+  rclcpp::shutdown();
   return result;
 }
 
