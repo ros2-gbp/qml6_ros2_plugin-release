@@ -87,6 +87,24 @@ void getElement( const ArrayMessage_<int8_t, BOUNDED, FIXED_LENGTH> &array, int 
 }
 
 template<bool BOUNDED, bool FIXED_LENGTH>
+void getElement( const ArrayMessage_<int64_t, BOUNDED, FIXED_LENGTH> &array, int index,
+                 QVariant &result, const std::shared_ptr<Array::Data> & )
+{
+  if ( static_cast<size_t>( index ) >= array.size() )
+    return;
+  result = QVariant::fromValue( static_cast<qlonglong>( array[index] ) );
+}
+
+template<bool BOUNDED, bool FIXED_LENGTH>
+void getElement( const ArrayMessage_<uint64_t, BOUNDED, FIXED_LENGTH> &array, int index,
+                 QVariant &result, const std::shared_ptr<Array::Data> & )
+{
+  if ( static_cast<size_t>( index ) >= array.size() )
+    return;
+  result = QVariant::fromValue( static_cast<qulonglong>( array[index] ) );
+}
+
+template<bool BOUNDED, bool FIXED_LENGTH>
 void getElement( const ArrayMessage_<long double, BOUNDED, FIXED_LENGTH> &array, int index,
                  QVariant &result, const std::shared_ptr<Array::Data> & )
 {
@@ -140,15 +158,15 @@ QVariant Array::at( int index ) const
   return result;
 }
 
-QVariant &Array::atRef( int index )
+QVariant *Array::atRef( int index )
 {
   if ( index < 0 || index >= length() ) {
-    throw std::out_of_range( "Index out of range" );
+    return nullptr;
   }
   if ( p_->cache.size() > index && p_->cache[index].isValid() )
-    return p_->cache[index];
+    return &p_->cache[index];
   p_->cache.resize( index + 1 );
-  return p_->cache[index] = at( index );
+  return &( p_->cache[index] = at( index ) );
 }
 
 void Array::spliceList( int start, int delete_count, const QVariantList &items )
