@@ -119,8 +119,6 @@ void Publisher::advertise()
   } catch ( std::exception &ex ) {
     QML_ROS2_PLUGIN_ERROR( "Failed to create publisher on '%s': %s", topic_.toStdString().c_str(),
                            ex.what() );
-  } catch ( ... ) {
-    QML_ROS2_PLUGIN_ERROR( "Failed to create publisher: Unknown error" );
   }
 }
 } // namespace qml6_ros2_plugin
