@@ -26,6 +26,12 @@ public:
   Q_INVOKABLE QString getPackageShareDirectory( const QString &package_name );
 
   /*!
+   * Alias for `getPackageShareDirectory` to match the ament_index_cpp API. Use this in new code.
+   * @see getPackageShareDirectory(const QString &)
+   */
+  Q_INVOKABLE QString getPackageSharePath( const QString &package_name );
+
+  /*!
    * Queries the path to the prefix directory for a given package.
    * @param package_name The name of the package.
    * @return The fully-qualified path to the prefix directory of the given
@@ -35,6 +41,18 @@ public:
 
   //! @return A list of all packages.
   Q_INVOKABLE QStringList getPackages();
+
+  /*!
+   * Queries a resource registered in the ament index.
+   * @param resource_type The type of the resource, e.g. "rclcpp_components".
+   *   Only letters, digits, '_' and '-' are allowed.
+   * @param resource_name The name of the resource, e.g. the package name.
+   *   Only letters, digits, '_' and '-' are allowed.
+   * @return An object with the resource's \c content and the \c prefix path of the install
+   * location it was found in, or undefined if an argument is invalid, the resource is not found
+   * or the lookup failed.
+   */
+  Q_INVOKABLE QVariant getResource( const QString &resource_type, const QString &resource_name );
 };
 } // namespace qml6_ros2_plugin
 
