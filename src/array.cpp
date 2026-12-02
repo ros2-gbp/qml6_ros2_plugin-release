@@ -57,6 +57,10 @@ struct ElementGetter {
       return QVariant::fromValue( quint32( array[index] ) );
     } else if constexpr ( std::is_same_v<T, int8_t> ) {
       return QVariant::fromValue( qint32( array[index] ) );
+    } else if constexpr ( std::is_same_v<T, int64_t> ) {
+      return QVariant::fromValue( static_cast<qlonglong>( array[index] ) );
+    } else if constexpr ( std::is_same_v<T, uint64_t> ) {
+      return QVariant::fromValue( static_cast<qulonglong>( array[index] ) );
     } else if constexpr ( std::is_same_v<T, char16_t> ) {
       return QVariant::fromValue( QChar( array[index] ) );
     } else if constexpr ( std::is_same_v<T, long double> ) {
@@ -102,15 +106,15 @@ QVariant Array::at( int index ) const
   return ros_babel_fish::invoke_for_array_message( *p_->message, ElementGetter{}, index, p_ );
 }
 
-QVariant &Array::atRef( int index )
+QVariant *Array::atRef( int index )
 {
   if ( index < 0 || index >= length() ) {
-    throw std::out_of_range( "Index out of range" );
+    return nullptr;
   }
   if ( p_->cache.size() > index && p_->cache[index].isValid() )
-    return p_->cache[index];
+    return &p_->cache[index];
   p_->cache.resize( index + 1 );
-  return p_->cache[index] = at( index );
+  return &( p_->cache[index] = at( index ) );
 }
 
 void Array::spliceList( int start, int delete_count, const QVariantList &items )
