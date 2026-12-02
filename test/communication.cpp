@@ -128,6 +128,37 @@ TEST( Communication, publisher )
   delete pub_singleton_glob;
 }
 
+TEST( Communication, publisherTypeChangeOnSameTopic )
+{
+  Ros2QmlSingletonWrapper wrapper;
+  std::unique_ptr<qml6_ros2_plugin::Publisher> int_pub( dynamic_cast<qml6_ros2_plugin::Publisher *>(
+      wrapper.createPublisher( "/type_change", "std_msgs/msg/Int32", 10 ) ) );
+  ASSERT_NE( int_pub, nullptr );
+  ASSERT_TRUE( waitFor( [&]() { return int_pub->isAdvertised(); } ) );
+
+  std::unique_ptr<qml6_ros2_plugin::Publisher> pose_pub;
+  ASSERT_NO_THROW( pose_pub.reset( dynamic_cast<qml6_ros2_plugin::Publisher *>(
+      wrapper.createPublisher( "/type_change", "geometry_msgs/msg/Pose", 10 ) ) ) );
+  ASSERT_NE( pose_pub, nullptr );
+  // Depending on the RMW, the topic is blocked by the publisher with the other type.
+  ASSERT_NO_THROW( waitFor( 200ms ) );
+  QSignalSpy advertised_changed_spy( int_pub.get(), &qml6_ros2_plugin::Publisher::advertisedChanged );
+  int_pub->shutdown();
+  EXPECT_FALSE( int_pub->isAdvertised() );
+  EXPECT_EQ( advertised_changed_spy.count(), 1 );
+  EXPECT_FALSE( int_pub->publish( { { "data", 42 } } ) );
+  ASSERT_TRUE( waitFor( [&]() { return pose_pub->isAdvertised(); } ) );
+
+  MessageStorage<geometry_msgs::msg::Pose> storage;
+  auto subscription = node->create_subscription<geometry_msgs::msg::Pose>(
+      "/type_change", 10,
+      [&storage]( geometry_msgs::msg::Pose::UniquePtr msg ) { storage.callback( *msg ); } );
+  ASSERT_TRUE( waitFor( [&]() { return pose_pub->getSubscriptionCount() == 1U; } ) );
+  pose_pub->publish( { { "position", QVariantMap{ { "x", 4.2 } } } } );
+  ASSERT_TRUE( waitFor( [&]() { return !storage.messages.empty(); } ) );
+  EXPECT_DOUBLE_EQ( storage.messages[0].position.x, 4.2 );
+}
+
 TEST( Communication, subscriber )
 {
   Ros2QmlSingletonWrapper wrapper;
@@ -725,12 +756,21 @@ return {
   handle1 = dynamic_cast<GoalHandle *>(
       client.sendGoalAsync( { { "target", 1700 } }, options ).toQObject() );
   ASSERT_NE( handle1, nullptr );
-  ASSERT_TRUE( waitFor( [&handle1]() { return handle1->status() == action_goal_status::Accepted; } ) );
+  // ACCEPT_AND_EXECUTE server may switch to Executing before we observe Accepted
+  ASSERT_TRUE( waitFor( [&handle1]() {
+    return handle1->status() == action_goal_status::Accepted ||
+           handle1->status() == action_goal_status::Executing;
+  } ) )
+      << handle1->status();
   waitFor( 10ms );
   handle2 = dynamic_cast<GoalHandle *>(
       client.sendGoalAsync( { { "target", 1800 } }, options ).toQObject() );
   ASSERT_NE( handle2, nullptr );
-  ASSERT_TRUE( waitFor( [&handle2]() { return handle2->status() == action_goal_status::Accepted; } ) );
+  ASSERT_TRUE( waitFor( [&handle2]() {
+    return handle2->status() == action_goal_status::Accepted ||
+           handle2->status() == action_goal_status::Executing;
+  } ) )
+      << handle2->status();
   waitFor( 10ms );
   QDateTime now = rosToQmlTime( node->now() );
   waitFor( 50ms );
@@ -962,6 +1002,7 @@ int main( int argc, char **argv )
   executor.reset();
   node.reset();
   wrapper.shutdown();
+  rclcpp::shutdown();
   return result;
 }
 
